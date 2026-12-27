@@ -103,4 +103,8 @@ public class Engine {
     public Renderer getRenderer() {
         return renderer;
     }
+
+    public double getElapsedSeconds() {
+        return time.getElapsedSeconds();
+    }
 }

@@ -1,7 +1,7 @@
 package com.blocksbound.engine.world;
 
 public final class TerrainGenerator {
-    private static final int SEA_LEVEL = 14;
+    public static final int SEA_LEVEL = 14;
     private static final int TREE_SPACING = 8;
 
     private TerrainGenerator() {

@@ -16,6 +16,7 @@ class TimeTest {
 
         clock.set(600_000_000L);
         assertEquals(0.25, time.update(), 0.000001);
+        assertEquals(0.35, time.getElapsedSeconds(), 0.000001);
     }
 
     @Test
@@ -26,6 +27,7 @@ class TimeTest {
         clock.set(50L);
 
         assertEquals(0.0, time.update());
+        assertEquals(0.0, time.getElapsedSeconds());
     }
 
     @Test

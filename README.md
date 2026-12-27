@@ -79,7 +79,11 @@ The current build implements the first playable voxel-world loop:
 - Number keys 1–6 select grass, dirt, stone, sand, wood, or leaves.
 - F5 saves the world and player position; F9 loads the save; Escape exits (and saves on shutdown).
 - Procedural shader noise varies terrain and block surfaces; water has animated glossy highlights and a procedural roughness response.
-- Local voxel sky occlusion darkens surfaces under trees and overhangs, and an animated procedural sky replaces the flat clear color.
+- Local voxel sky occlusion darkens surfaces under trees and overhangs; a procedural HDR cubemap with a 20-minute day/night cycle drives the sky, ambient lighting, water highlights, and directional shadows.
+- A camera-centered directional shadow map adds texel-stabilized, PCF-filtered cast shadows from terrain and trees.
+- Shadow-map-guided volumetric scattering adds soft sun shafts through the atmosphere and follows the day/night cycle.
+- Leaf blocks use light- and view-dependent subsurface transmission for a softer backlit foliage appearance.
+- Water reflects the clipped scene through a half-resolution planar reflection buffer, with animated surface distortion.
 - In water, horizontal movement swims near the surface, Space rises, Left Control dives, and remaining still causes a gradual sink; entering water emits a brief splash.
 - Saves are stored locally at `.blocksbound/world.dat` under the user's home directory. This binary save is the current persistence implementation; JDBC/MySQL remains a future project goal.
 
