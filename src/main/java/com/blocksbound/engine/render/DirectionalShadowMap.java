@@ -19,7 +19,6 @@ final class DirectionalShadowMap implements AutoCloseable {
     private final int depthTexture;
     private final int lightSpaceLocation;
     private final int modelLocation;
-    private final Vector3f lightDirection = new Vector3f(-0.4f, 0.75f, -0.5f).normalize();
     private final Matrix4f lightSpaceMatrix = new Matrix4f();
     private final Matrix4f modelMatrix = new Matrix4f();
 
@@ -74,10 +73,8 @@ final class DirectionalShadowMap implements AutoCloseable {
         }
     }
 
-    Matrix4f begin(Vector3f center) {
-        Vector3f up = Math.abs(lightDirection.y) > 0.98f
-                ? new Vector3f(0.0f, 0.0f, 1.0f)
-                : new Vector3f(0.0f, 1.0f, 0.0f);
+    Matrix4f begin(Vector3f center, Vector3f lightDirection) {
+        Vector3f up = new Vector3f(0.0f, 1.0f, 0.0f);
         Vector3f lightForward = new Vector3f(lightDirection).negate();
         Vector3f lightRight = lightForward.cross(up, new Vector3f()).normalize();
         Vector3f lightUp = lightRight.cross(lightForward, new Vector3f()).normalize();

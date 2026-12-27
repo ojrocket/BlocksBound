@@ -65,6 +65,10 @@ public class Renderer {
     private int reflectionMatrixLocation;
     private int shadowMapLocation;
     private int reflectionTextureLocation;
+    private int sunDirectionLocation;
+    private int ambientColorLocation;
+    private int sunIntensityLocation;
+    private int shadowStrengthLocation;
     private int reflectionPassLocation;
     private int waterPlaneLocation;
     private int worldPassLocation;
@@ -133,6 +137,10 @@ public class Renderer {
             uniform float uTime;
             uniform float uWaterPlane;
             uniform vec3 uCameraPosition;
+            uniform vec3 uSunDirection;
+            uniform vec3 uAmbientColor;
+            uniform float uSunIntensity;
+            uniform float uShadowStrength;
             float hash(vec3 p) {
                 p = fract(p * 0.3183099 + vec3(0.1));
                 p *= 17.0;
@@ -195,18 +203,21 @@ public class Renderer {
                     float textureNoise = surfaceNoise(vWorldPosition * 0.23);
                     color *= mix(0.92, 1.08, textureNoise);
                     color *= vOcclusion;
-                    color *= mix(0.54, 1.0, shadowVisibility());
+                    color *= uAmbientColor;
+                    if (uShadowStrength > 0.0) {
+                        color *= mix(1.0 - 0.46 * uShadowStrength, 1.0, shadowVisibility());
+                    }
                     if (vMaterial > 0.5) {
                         float roughness = mix(0.07, 0.25,
                             surfaceNoise(vWorldPosition * 1.7 + vec3(uTime * 0.08)));
                         float ripple = sin(vWorldPosition.x * 2.4 + uTime * 1.7)
                             * sin(vWorldPosition.z * 2.1 - uTime * 1.2);
                         vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
-                        vec3 lightDirection = normalize(vec3(-0.4, 0.75, -0.5));
+                        vec3 lightDirection = normalize(uSunDirection);
                         vec3 halfDirection = normalize(viewDirection + lightDirection);
                         float fresnel = pow(1.0 - max(dot(viewDirection, vec3(0.0, 1.0, 0.0)), 0.0), 3.0);
                         float specular = pow(max(dot(vec3(0.0, 1.0, 0.0), halfDirection), 0.0),
-                            mix(110.0, 24.0, roughness));
+                            mix(110.0, 24.0, roughness)) * uSunIntensity;
                         if (vMaterial < 1.5) {
                             vec2 reflectionUv = vReflectionPosition.xy / vReflectionPosition.w * 0.5 + 0.5;
                             vec2 distortion = vec2(
@@ -239,6 +250,10 @@ public class Renderer {
         reflectionMatrixLocation = shader.getUniformLocation("uReflectionMatrix");
         shadowMapLocation = shader.getUniformLocation("uShadowMap");
         reflectionTextureLocation = shader.getUniformLocation("uReflectionTexture");
+        sunDirectionLocation = shader.getUniformLocation("uSunDirection");
+        ambientColorLocation = shader.getUniformLocation("uAmbientColor");
+        sunIntensityLocation = shader.getUniformLocation("uSunIntensity");
+        shadowStrengthLocation = shader.getUniformLocation("uShadowStrength");
         reflectionPassLocation = shader.getUniformLocation("uReflectionPass");
         waterPlaneLocation = shader.getUniformLocation("uWaterPlane");
         worldPassLocation = shader.getUniformLocation("uWorldPass");
@@ -337,13 +352,12 @@ public class Renderer {
         this.hotbarCounts = hotbarCounts.clone();
         this.selectedHotbarSlot = selectedHotbarSlot;
         shader.use();
-        skyRenderer.render(camera);
-        shader.use();
         GL20.glUniform1i(worldPassLocation, 1);
         GL20.glUniform1i(particlePassLocation, 0);
         GL20.glUniform1f(timeLocation, visualTime);
         Vector3f cameraPosition = camera.getPosition();
         GL20.glUniform3f(cameraPositionLocation, cameraPosition.x, cameraPosition.y, cameraPosition.z);
+        setWorldLightingUniforms();
         if (renderedWorld != world) {
             for (Mesh mesh : chunkMeshes.values()) {
                 mesh.close();
@@ -383,6 +397,8 @@ public class Renderer {
         }
 
         Matrix4f lightSpaceMatrix = renderShadowPass(world, centerChunkX, centerChunkZ, renderRadius);
+        skyRenderer.render(camera, lightSpaceMatrix, shadowMap.getDepthTexture());
+        shader.use();
         Matrix4f reflectionMatrix = renderReflectionPass(world, centerChunkX, centerChunkZ, renderRadius,
                 lightSpaceMatrix, window.getWidth(), window.getHeight());
         shader.use();
@@ -395,6 +411,7 @@ public class Renderer {
         GL20.glUniform1i(reflectionPassLocation, 0);
         GL20.glUniform1f(timeLocation, visualTime);
         GL20.glUniform3f(cameraPositionLocation, cameraPosition.x, cameraPosition.y, cameraPosition.z);
+        setWorldLightingUniforms();
         GL20.glUniform1i(shadowMapLocation, 1);
         GL20.glUniform1i(reflectionTextureLocation, 0);
         GL20.glUniform1f(waterPlaneLocation, TerrainGenerator.SEA_LEVEL + 1.0f);
@@ -435,7 +452,7 @@ public class Renderer {
     }
 
     private Matrix4f renderShadowPass(World world, int centerChunkX, int centerChunkZ, int renderRadius) {
-        Matrix4f lightSpaceMatrix = shadowMap.begin(camera.getPosition());
+        Matrix4f lightSpaceMatrix = shadowMap.begin(camera.getPosition(), skyRenderer.getSunDirection());
         try {
             for (Map.Entry<Long, Chunk> entry : world.getLoadedChunks()) {
                 long key = entry.getKey();
@@ -467,7 +484,8 @@ public class Renderer {
 
         reflectionBuffer.begin(viewportWidth, viewportHeight);
         try {
-            skyRenderer.render(camera.getProjectionMatrix(), reflectedView);
+            skyRenderer.render(camera.getProjectionMatrix(), reflectedView,
+                    lightSpaceMatrix, shadowMap.getDepthTexture());
             shader.use();
             GL20.glUniformMatrix4fv(projectionLocation, false,
                     camera.getProjectionMatrix().get(new float[16]));
@@ -481,6 +499,7 @@ public class Renderer {
             GL20.glUniform1f(waterPlaneLocation, waterPlane);
             GL20.glUniform3f(cameraPositionLocation, camera.getPosition().x,
                     camera.getPosition().y, camera.getPosition().z);
+            setWorldLightingUniforms();
             GL20.glUniform1i(shadowMapLocation, 1);
             GL20.glUniform1i(reflectionTextureLocation, 0);
             GL13.glActiveTexture(GL13.GL_TEXTURE1);
@@ -522,12 +541,22 @@ public class Renderer {
         return reflectionMatrix;
     }
 
-    public void updateVisualEffects(float deltaSeconds) {
-        if (!Float.isFinite(deltaSeconds) || deltaSeconds < 0.0f) {
-            throw new IllegalArgumentException("Visual effect delta must be finite and non-negative");
+    private void setWorldLightingUniforms() {
+        Vector3f sunDirection = skyRenderer.getSunDirection();
+        Vector3f ambientColor = skyRenderer.getAmbientColor();
+        GL20.glUniform3f(sunDirectionLocation, sunDirection.x, sunDirection.y, sunDirection.z);
+        GL20.glUniform3f(ambientColorLocation, ambientColor.x, ambientColor.y, ambientColor.z);
+        GL20.glUniform1f(sunIntensityLocation, skyRenderer.getSunIntensity());
+        GL20.glUniform1f(shadowStrengthLocation, skyRenderer.getSunIntensity());
+    }
+
+    public void updateVisualEffects(float deltaSeconds, double elapsedSeconds) {
+        if (!Float.isFinite(deltaSeconds) || deltaSeconds < 0.0f
+                || !Double.isFinite(elapsedSeconds) || elapsedSeconds < 0.0) {
+            throw new IllegalArgumentException("Visual effect time must be finite and non-negative");
         }
         visualTime += deltaSeconds;
-        skyRenderer.update(deltaSeconds);
+        skyRenderer.update(deltaSeconds, elapsedSeconds);
         waterParticles.update(deltaSeconds);
         if (particleMesh != null) {
             float[] vertices = waterParticles.buildVertices();

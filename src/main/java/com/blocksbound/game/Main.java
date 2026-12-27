@@ -115,7 +115,7 @@ public class Main implements Game {
         boolean jumping = !player.isInWater() && player.isGrounded()
                 && input.wasKeyPressed(GLFW.GLFW_KEY_SPACE);
         player.update(deltaSeconds);
-        renderer.updateVisualEffects(deltaSeconds);
+        renderer.updateVisualEffects(deltaSeconds, engine.getElapsedSeconds());
         if (jumping) {
             playSound(Sound.JUMP);
         }

@@ -13,6 +13,7 @@ public class Time {
     private long fpsWindowStartNanos;
     private int framesInFpsWindow;
     private double fps;
+    private double elapsedSeconds;
 
     public Time() {
         this(System::nanoTime);
@@ -29,11 +30,17 @@ public class Time {
         long elapsedNanos = Math.max(0L, now - previousFrameNanos);
         previousFrameNanos = now;
         updateFps(now);
-        return Math.min(elapsedNanos / NANOS_PER_SECOND, MAX_DELTA_SECONDS);
+        double deltaSeconds = Math.min(elapsedNanos / NANOS_PER_SECOND, MAX_DELTA_SECONDS);
+        elapsedSeconds += deltaSeconds;
+        return deltaSeconds;
     }
 
     public double getFps() {
         return fps;
+    }
+
+    public double getElapsedSeconds() {
+        return elapsedSeconds;
     }
 
     private void updateFps(long now) {
