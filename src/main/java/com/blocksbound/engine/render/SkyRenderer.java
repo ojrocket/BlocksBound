@@ -78,8 +78,12 @@ final class SkyRenderer implements AutoCloseable {
     }
 
     void render(Camera camera) {
-        Matrix4f inverseProjection = new Matrix4f(camera.getProjectionMatrix()).invert();
-        Matrix4f inverseView = new Matrix4f(camera.getViewMatrix()).invert();
+        render(camera.getProjectionMatrix(), camera.getViewMatrix());
+    }
+
+    void render(Matrix4f projectionMatrix, Matrix4f viewMatrix) {
+        Matrix4f inverseProjection = new Matrix4f(projectionMatrix).invert();
+        Matrix4f inverseView = new Matrix4f(viewMatrix).invert();
         shader.use();
         GL20.glUniformMatrix4fv(inverseProjectionLocation, false, inverseProjection.get(new float[16]));
         GL20.glUniformMatrix4fv(inverseViewLocation, false, inverseView.get(new float[16]));

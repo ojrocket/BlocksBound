@@ -24,7 +24,8 @@ public final class ChunkMesher {
                     float[] color = color(type);
                     int worldX = originX + x;
                     int worldZ = originZ + z;
-                    float material = type == BlockType.WATER ? 1.0f : 0.0f;
+                    float material = type == BlockType.WATER ? 2.0f : 0.0f;
+                    float topMaterial = type == BlockType.WATER ? 1.0f : 0.0f;
                     float occlusion = skyOcclusion(world, worldX, y, worldZ);
                     if (isVisible(type, world.getBlockAtWorld(worldX + 1, y, worldZ))) {
                         face(vertices, color, 1.0f, material, occlusion,
@@ -35,7 +36,7 @@ public final class ChunkMesher {
                                 x, y, z, x, y, z + 1, x, y + 1, z + 1, x, y + 1, z);
                     }
                     if (isVisible(type, world.getBlockAtWorld(worldX, y + 1, worldZ))) {
-                        face(vertices, color, 1.18f, material, occlusion,
+                        face(vertices, color, 1.18f, topMaterial, occlusion,
                                 x, y + 1, z, x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z);
                     }
                     if (isVisible(type, world.getBlockAtWorld(worldX, y - 1, worldZ))) {

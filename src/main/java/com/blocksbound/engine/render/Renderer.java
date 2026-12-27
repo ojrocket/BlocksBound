@@ -7,6 +7,7 @@ import com.blocksbound.engine.world.BlockHit;
 import com.blocksbound.engine.world.Chunk;
 import com.blocksbound.engine.world.ChunkMesher;
 import com.blocksbound.engine.world.BlockType;
+import com.blocksbound.engine.world.TerrainGenerator;
 import com.blocksbound.engine.world.World;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -40,6 +41,7 @@ public class Renderer {
     private Shader shader;
     private SkyRenderer skyRenderer;
     private DirectionalShadowMap shadowMap;
+    private PlanarReflectionBuffer reflectionBuffer;
     private Mesh particleMesh;
     private Mesh blockHighlight;
     private Mesh crosshair;
@@ -60,7 +62,11 @@ public class Renderer {
     private int viewLocation;
     private int modelLocation;
     private int lightSpaceLocation;
+    private int reflectionMatrixLocation;
     private int shadowMapLocation;
+    private int reflectionTextureLocation;
+    private int reflectionPassLocation;
+    private int waterPlaneLocation;
     private int worldPassLocation;
     private int particlePassLocation;
     private int timeLocation;
@@ -89,10 +95,12 @@ public class Renderer {
             uniform mat4 uView;
             uniform mat4 uModel;
             uniform mat4 uLightSpaceMatrix;
+            uniform mat4 uReflectionMatrix;
             uniform bool uParticlePass;
             out vec3 vColor;
             out vec3 vWorldPosition;
             out vec4 vShadowPosition;
+            out vec4 vReflectionPosition;
             out float vMaterial;
             out float vOcclusion;
             void main() {
@@ -100,6 +108,7 @@ public class Renderer {
                 vColor = aColor;
                 vWorldPosition = worldPosition.xyz;
                 vShadowPosition = uLightSpaceMatrix * worldPosition;
+                vReflectionPosition = uReflectionMatrix * worldPosition;
                 vMaterial = aMaterial;
                 vOcclusion = aOcclusion;
                 gl_PointSize = uParticlePass ? 7.0 : 1.0;
@@ -112,13 +121,17 @@ public class Renderer {
             in vec3 vColor;
             in vec3 vWorldPosition;
             in vec4 vShadowPosition;
+            in vec4 vReflectionPosition;
             in float vMaterial;
             in float vOcclusion;
             out vec4 FragColor;
             uniform sampler2D uShadowMap;
+            uniform sampler2D uReflectionTexture;
             uniform bool uWorldPass;
             uniform bool uParticlePass;
+            uniform bool uReflectionPass;
             uniform float uTime;
+            uniform float uWaterPlane;
             uniform vec3 uCameraPosition;
             float hash(vec3 p) {
                 p = fract(p * 0.3183099 + vec3(0.1));
@@ -169,6 +182,9 @@ public class Renderer {
                 return 1.0 - occlusion / 9.0;
             }
             void main() {
+                if (uReflectionPass && (vMaterial > 0.5 || vWorldPosition.y < uWaterPlane)) {
+                    discard;
+                }
                 if (uParticlePass) {
                     if (length(gl_PointCoord - vec2(0.5)) > 0.5) {
                         discard;
@@ -191,7 +207,22 @@ public class Renderer {
                         float fresnel = pow(1.0 - max(dot(viewDirection, vec3(0.0, 1.0, 0.0)), 0.0), 3.0);
                         float specular = pow(max(dot(vec3(0.0, 1.0, 0.0), halfDirection), 0.0),
                             mix(110.0, 24.0, roughness));
-                        color = mix(color, vec3(0.34, 0.65, 0.88), 0.16 + fresnel * 0.2);
+                        if (vMaterial < 1.5) {
+                            vec2 reflectionUv = vReflectionPosition.xy / vReflectionPosition.w * 0.5 + 0.5;
+                            vec2 distortion = vec2(
+                                sin(vWorldPosition.x * 2.4 + uTime * 1.3),
+                                cos(vWorldPosition.z * 2.1 - uTime * 1.1)) * 0.004;
+                            vec3 reflectedColor = texture(uReflectionTexture,
+                                clamp(reflectionUv + distortion, vec2(0.0), vec2(1.0))).rgb;
+                            float reflectionAmount = 0.28 + fresnel * 0.52;
+                            if (any(lessThan(reflectionUv, vec2(0.0)))
+                                    || any(greaterThan(reflectionUv, vec2(1.0)))) {
+                                reflectionAmount = 0.0;
+                            }
+                            color = mix(color, reflectedColor, reflectionAmount);
+                        } else {
+                            color = mix(color, vec3(0.34, 0.65, 0.88), 0.28 + fresnel * 0.2);
+                        }
                         color += vec3(0.35, 0.48, 0.6) * ripple * 0.035;
                         color += vec3(0.9, 0.96, 1.0) * specular * (0.25 + 0.65 * (1.0 - roughness));
                     }
@@ -205,13 +236,18 @@ public class Renderer {
         viewLocation = shader.getUniformLocation("uView");
         modelLocation = shader.getUniformLocation("uModel");
         lightSpaceLocation = shader.getUniformLocation("uLightSpaceMatrix");
+        reflectionMatrixLocation = shader.getUniformLocation("uReflectionMatrix");
         shadowMapLocation = shader.getUniformLocation("uShadowMap");
+        reflectionTextureLocation = shader.getUniformLocation("uReflectionTexture");
+        reflectionPassLocation = shader.getUniformLocation("uReflectionPass");
+        waterPlaneLocation = shader.getUniformLocation("uWaterPlane");
         worldPassLocation = shader.getUniformLocation("uWorldPass");
         particlePassLocation = shader.getUniformLocation("uParticlePass");
         timeLocation = shader.getUniformLocation("uTime");
         cameraPositionLocation = shader.getUniformLocation("uCameraPosition");
         skyRenderer = new SkyRenderer();
         shadowMap = new DirectionalShadowMap();
+        reflectionBuffer = new PlanarReflectionBuffer();
         GL11.glEnable(GL_PROGRAM_POINT_SIZE);
         blockHighlight = new Mesh(createBlockOutline(), GL11.GL_LINES);
         for (BlockType type : BlockType.values()) {
@@ -277,6 +313,7 @@ public class Renderer {
         shader.use();
         GL20.glUniform1i(worldPassLocation, 0);
         GL20.glUniform1i(particlePassLocation, 0);
+        GL20.glUniform1i(reflectionPassLocation, 0);
         camera.updateProjection(width, height);
         camera.updateView();
         GL20.glUniformMatrix4fv(projectionLocation, false, camera.getProjectionMatrix().get(new float[16]));
@@ -346,15 +383,23 @@ public class Renderer {
         }
 
         Matrix4f lightSpaceMatrix = renderShadowPass(world, centerChunkX, centerChunkZ, renderRadius);
+        Matrix4f reflectionMatrix = renderReflectionPass(world, centerChunkX, centerChunkZ, renderRadius,
+                lightSpaceMatrix, window.getWidth(), window.getHeight());
         shader.use();
         GL20.glUniformMatrix4fv(projectionLocation, false, camera.getProjectionMatrix().get(new float[16]));
         GL20.glUniformMatrix4fv(viewLocation, false, camera.getViewMatrix().get(new float[16]));
         GL20.glUniformMatrix4fv(lightSpaceLocation, false, lightSpaceMatrix.get(new float[16]));
+        GL20.glUniformMatrix4fv(reflectionMatrixLocation, false, reflectionMatrix.get(new float[16]));
         GL20.glUniform1i(worldPassLocation, 1);
         GL20.glUniform1i(particlePassLocation, 0);
+        GL20.glUniform1i(reflectionPassLocation, 0);
         GL20.glUniform1f(timeLocation, visualTime);
         GL20.glUniform3f(cameraPositionLocation, cameraPosition.x, cameraPosition.y, cameraPosition.z);
         GL20.glUniform1i(shadowMapLocation, 1);
+        GL20.glUniform1i(reflectionTextureLocation, 0);
+        GL20.glUniform1f(waterPlaneLocation, TerrainGenerator.SEA_LEVEL + 1.0f);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, reflectionBuffer.getColorTexture());
         GL13.glActiveTexture(GL13.GL_TEXTURE1);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, shadowMap.getDepthTexture());
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
@@ -409,6 +454,72 @@ public class Renderer {
             shadowMap.end(window.getWidth(), window.getHeight());
         }
         return lightSpaceMatrix;
+    }
+
+    private Matrix4f renderReflectionPass(World world, int centerChunkX, int centerChunkZ, int renderRadius,
+            Matrix4f lightSpaceMatrix, int viewportWidth, int viewportHeight) {
+        float waterPlane = TerrainGenerator.SEA_LEVEL + 1.0f;
+        Matrix4f reflectionTransform = new Matrix4f()
+                .translation(0.0f, waterPlane * 2.0f, 0.0f)
+                .scale(1.0f, -1.0f, 1.0f);
+        Matrix4f reflectedView = new Matrix4f(camera.getViewMatrix()).mul(reflectionTransform);
+        Matrix4f reflectionMatrix = new Matrix4f(camera.getProjectionMatrix()).mul(reflectedView);
+
+        reflectionBuffer.begin(viewportWidth, viewportHeight);
+        try {
+            skyRenderer.render(camera.getProjectionMatrix(), reflectedView);
+            shader.use();
+            GL20.glUniformMatrix4fv(projectionLocation, false,
+                    camera.getProjectionMatrix().get(new float[16]));
+            GL20.glUniformMatrix4fv(viewLocation, false, reflectedView.get(new float[16]));
+            GL20.glUniformMatrix4fv(lightSpaceLocation, false, lightSpaceMatrix.get(new float[16]));
+            GL20.glUniformMatrix4fv(reflectionMatrixLocation, false, reflectionMatrix.get(new float[16]));
+            GL20.glUniform1i(worldPassLocation, 1);
+            GL20.glUniform1i(particlePassLocation, 0);
+            GL20.glUniform1i(reflectionPassLocation, 1);
+            GL20.glUniform1f(timeLocation, visualTime);
+            GL20.glUniform1f(waterPlaneLocation, waterPlane);
+            GL20.glUniform3f(cameraPositionLocation, camera.getPosition().x,
+                    camera.getPosition().y, camera.getPosition().z);
+            GL20.glUniform1i(shadowMapLocation, 1);
+            GL20.glUniform1i(reflectionTextureLocation, 0);
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, shadowMap.getDepthTexture());
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glFrontFace(GL11.GL_CW);
+            for (Map.Entry<Long, Chunk> entry : world.getLoadedChunks()) {
+                long key = entry.getKey();
+                int chunkX = World.unpackChunkX(key);
+                int chunkZ = World.unpackChunkZ(key);
+                if (Math.abs(chunkX - centerChunkX) > renderRadius
+                        || Math.abs(chunkZ - centerChunkZ) > renderRadius) {
+                    continue;
+                }
+                Mesh mesh = chunkMeshes.get(key);
+                if (mesh != null) {
+                    modelMatrix.identity().translation(chunkX * (float) Chunk.SIZE, 0.0f,
+                            chunkZ * (float) Chunk.SIZE);
+                    GL20.glUniformMatrix4fv(modelLocation, false, modelMatrix.get(new float[16]));
+                    mesh.render();
+                }
+            }
+            for (BlockDrop drop : world.getDroppedBlocks()) {
+                int dropChunkX = Math.floorDiv((int) Math.floor(drop.x()), Chunk.SIZE);
+                int dropChunkZ = Math.floorDiv((int) Math.floor(drop.z()), Chunk.SIZE);
+                if (Math.abs(dropChunkX - centerChunkX) > renderRadius
+                        || Math.abs(dropChunkZ - centerChunkZ) > renderRadius) {
+                    continue;
+                }
+                modelMatrix.identity().translation(drop.x() - 0.15f, drop.y() - 0.15f, drop.z() - 0.15f)
+                        .scale(0.3f);
+                GL20.glUniformMatrix4fv(modelLocation, false, modelMatrix.get(new float[16]));
+                droppedBlockMeshes.get(drop.type()).render();
+            }
+        } finally {
+            GL11.glFrontFace(GL11.GL_CCW);
+            reflectionBuffer.end(viewportWidth, viewportHeight);
+        }
+        return reflectionMatrix;
     }
 
     public void updateVisualEffects(float deltaSeconds) {
@@ -922,6 +1033,9 @@ public class Renderer {
     }
 
     public void shutdown() {
+        if (reflectionBuffer != null) {
+            reflectionBuffer.close();
+        }
         if (shadowMap != null) {
             shadowMap.close();
         }

@@ -84,6 +84,25 @@ class WorldSystemsTest {
     }
 
     @Test
+    void waterTopAndSideFacesUseDistinctReflectionMaterials() {
+        World world = new World(5L);
+        Chunk chunk = new Chunk();
+        chunk.setBlock(4, 20, 4, BlockType.WATER.getId());
+        world.putLoadedChunk(0, 0, chunk);
+
+        float[] vertices = ChunkMesher.build(world, 0, 0, chunk);
+        boolean foundReflectiveTop = false;
+        boolean foundNonReflectiveSide = false;
+        for (int offset = 0; offset < vertices.length; offset += 8) {
+            foundReflectiveTop |= vertices[offset + 6] == 1.0f && vertices[offset + 1] == 21.0f;
+            foundNonReflectiveSide |= vertices[offset + 6] == 2.0f;
+        }
+
+        assertTrue(foundReflectiveTop);
+        assertTrue(foundNonReflectiveSide);
+    }
+
+    @Test
     void worldCoordinatesHandleNegativeChunksAndDirtyBorderMeshes() {
         World world = new World(7L);
         Chunk left = world.getChunk(-1, 0);
