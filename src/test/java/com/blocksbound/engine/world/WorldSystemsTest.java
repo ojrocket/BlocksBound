@@ -103,6 +103,21 @@ class WorldSystemsTest {
     }
 
     @Test
+    void foliageFacesCarrySubsurfaceMaterial() {
+        World world = new World(5L);
+        Chunk chunk = new Chunk();
+        chunk.setBlock(4, 20, 4, BlockType.LEAVES.getId());
+        world.putLoadedChunk(0, 0, chunk);
+
+        float[] vertices = ChunkMesher.build(world, 0, 0, chunk);
+
+        assertTrue(vertices.length > 0);
+        for (int offset = 0; offset < vertices.length; offset += 8) {
+            assertEquals(0.25f, vertices[offset + 6]);
+        }
+    }
+
+    @Test
     void worldCoordinatesHandleNegativeChunksAndDirtyBorderMeshes() {
         World world = new World(7L);
         Chunk left = world.getChunk(-1, 0);

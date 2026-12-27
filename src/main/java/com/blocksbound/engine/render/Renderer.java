@@ -103,7 +103,6 @@ public class Renderer {
             uniform bool uParticlePass;
             out vec3 vColor;
             out vec3 vWorldPosition;
-            out vec4 vShadowPosition;
             out vec4 vReflectionPosition;
             out float vMaterial;
             out float vOcclusion;
@@ -111,7 +110,6 @@ public class Renderer {
                 vec4 worldPosition = uModel * vec4(aPos, 1.0);
                 vColor = aColor;
                 vWorldPosition = worldPosition.xyz;
-                vShadowPosition = uLightSpaceMatrix * worldPosition;
                 vReflectionPosition = uReflectionMatrix * worldPosition;
                 vMaterial = aMaterial;
                 vOcclusion = aOcclusion;
@@ -124,11 +122,11 @@ public class Renderer {
             #version 330 core
             in vec3 vColor;
             in vec3 vWorldPosition;
-            in vec4 vShadowPosition;
             in vec4 vReflectionPosition;
             in float vMaterial;
             in float vOcclusion;
             out vec4 FragColor;
+            uniform mat4 uLightSpaceMatrix;
             uniform sampler2D uShadowMap;
             uniform sampler2D uReflectionTexture;
             uniform bool uWorldPass;
@@ -171,20 +169,28 @@ public class Renderer {
                 }
                 return value;
             }
-            float shadowVisibility() {
-                vec3 projected = vShadowPosition.xyz / vShadowPosition.w;
+            float shadowVisibility(vec3 surfaceNormal) {
+                vec3 lightDirection = normalize(uSunDirection);
+                float normalLight = dot(surfaceNormal, lightDirection);
+                float normalOffset = 0.02 + 0.06 * (1.0 - abs(normalLight));
+                vec3 offsetDirection = normalLight >= 0.0 ? surfaceNormal : -surfaceNormal;
+                vec3 shadowWorldPosition = vWorldPosition + offsetDirection * normalOffset;
+                vec4 shadowPosition = uLightSpaceMatrix * vec4(shadowWorldPosition, 1.0);
+                vec3 projected = shadowPosition.xyz / shadowPosition.w;
                 projected = projected * 0.5 + 0.5;
-                if (projected.z > 1.0 || any(lessThan(projected.xy, vec2(0.0)))
+                if (projected.z < 0.0 || projected.z > 1.0 || any(lessThan(projected.xy, vec2(0.0)))
                         || any(greaterThan(projected.xy, vec2(1.0)))) {
                     return 1.0;
                 }
+                float bias = 0.00045 + 0.00105 * (1.0 - max(normalLight, 0.0));
                 vec2 texelSize = 1.0 / vec2(textureSize(uShadowMap, 0));
                 float occlusion = 0.0;
                 for (int x = -1; x <= 1; x++) {
                     for (int y = -1; y <= 1; y++) {
                         float nearestDepth = texture(uShadowMap,
-                            projected.xy + vec2(float(x), float(y)) * texelSize).r;
-                        occlusion += projected.z - 0.0012 > nearestDepth ? 1.0 : 0.0;
+                            projected.xy + vec2(float(x), float(y)) * texelSize * 1.5).r;
+                        float depthDifference = projected.z - nearestDepth;
+                        occlusion += smoothstep(bias - 0.00035, bias + 0.00035, depthDifference);
                     }
                 }
                 return 1.0 - occlusion / 9.0;
@@ -204,8 +210,29 @@ public class Renderer {
                     color *= mix(0.92, 1.08, textureNoise);
                     color *= vOcclusion;
                     color *= uAmbientColor;
+                    vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
+                    vec3 derivativeNormal = cross(dFdx(vWorldPosition), dFdy(vWorldPosition));
+                    float normalLengthSquared = dot(derivativeNormal, derivativeNormal);
+                    vec3 surfaceNormal = normalLengthSquared > 1e-8
+                        ? derivativeNormal * inversesqrt(normalLengthSquared) : vec3(0.0, 1.0, 0.0);
+                    if (dot(surfaceNormal, viewDirection) < 0.0) {
+                        surfaceNormal = -surfaceNormal;
+                    }
+                    float sunlightVisibility = 1.0;
                     if (uShadowStrength > 0.0) {
-                        color *= mix(1.0 - 0.46 * uShadowStrength, 1.0, shadowVisibility());
+                        sunlightVisibility = shadowVisibility(surfaceNormal);
+                        float sunFacing = max(dot(surfaceNormal, normalize(uSunDirection)), 0.0);
+                        float shadowAmount = 0.24 * uShadowStrength * sunFacing
+                            * (1.0 - sunlightVisibility);
+                        color *= 1.0 - shadowAmount;
+                    }
+                    if (vMaterial > 0.1 && vMaterial < 0.5) {
+                        vec3 lightDirection = normalize(uSunDirection);
+                        float backLighting = pow(max(dot(-surfaceNormal, lightDirection), 0.0), 1.4);
+                        float forwardScattering = pow(max(dot(-lightDirection, viewDirection), 0.0), 3.0);
+                        float transmission = backLighting * forwardScattering * uSunIntensity
+                            * mix(0.35, 1.0, sunlightVisibility) * vOcclusion;
+                        color += vec3(0.20, 0.46, 0.12) * transmission * 0.55;
                     }
                     if (vMaterial > 0.5) {
                         float roughness = mix(0.07, 0.25,
@@ -480,6 +507,7 @@ public class Renderer {
                 .translation(0.0f, waterPlane * 2.0f, 0.0f)
                 .scale(1.0f, -1.0f, 1.0f);
         Matrix4f reflectedView = new Matrix4f(camera.getViewMatrix()).mul(reflectionTransform);
+        Vector3f reflectedCameraPosition = new Vector3f(camera.getPosition()).mulPosition(reflectionTransform);
         Matrix4f reflectionMatrix = new Matrix4f(camera.getProjectionMatrix()).mul(reflectedView);
 
         reflectionBuffer.begin(viewportWidth, viewportHeight);
@@ -497,8 +525,8 @@ public class Renderer {
             GL20.glUniform1i(reflectionPassLocation, 1);
             GL20.glUniform1f(timeLocation, visualTime);
             GL20.glUniform1f(waterPlaneLocation, waterPlane);
-            GL20.glUniform3f(cameraPositionLocation, camera.getPosition().x,
-                    camera.getPosition().y, camera.getPosition().z);
+            GL20.glUniform3f(cameraPositionLocation, reflectedCameraPosition.x,
+                    reflectedCameraPosition.y, reflectedCameraPosition.z);
             setWorldLightingUniforms();
             GL20.glUniform1i(shadowMapLocation, 1);
             GL20.glUniform1i(reflectionTextureLocation, 0);
