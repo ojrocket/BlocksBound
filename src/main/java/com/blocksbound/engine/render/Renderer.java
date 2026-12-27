@@ -17,8 +17,10 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 
 public class Renderer {
+    private static final int GL_PROGRAM_POINT_SIZE = 0x8642;
     private static final int HOTBAR_SLOT_COUNT = 10;
     private static final float HOTBAR_SLOT_SIZE = 0.105f;
     private static final float HOTBAR_SLOT_GAP = 0.006f;
@@ -33,7 +35,10 @@ public class Renderer {
     private final Map<Character, Mesh> debugGlyphMeshes = new HashMap<>();
     private final Map<Character, Mesh> fontMeshes = new HashMap<>();
     private final Vector3f debugPosition = new Vector3f();
+    private final WaterParticles waterParticles = new WaterParticles();
     private Shader shader;
+    private SkyRenderer skyRenderer;
+    private Mesh particleMesh;
     private Mesh blockHighlight;
     private Mesh crosshair;
     private Mesh crosshairOutline;
@@ -52,6 +57,11 @@ public class Renderer {
     private int projectionLocation;
     private int viewLocation;
     private int modelLocation;
+    private int worldPassLocation;
+    private int particlePassLocation;
+    private int timeLocation;
+    private int cameraPositionLocation;
+    private float visualTime;
     private float breakProgress;
     private World renderedWorld;
     private boolean debugCoordinatesVisible;
@@ -69,22 +79,96 @@ public class Renderer {
             #version 330 core
             layout(location = 0) in vec3 aPos;
             layout(location = 1) in vec3 aColor;
+            layout(location = 2) in float aMaterial;
+            layout(location = 3) in float aOcclusion;
             uniform mat4 uProjection;
             uniform mat4 uView;
             uniform mat4 uModel;
+            uniform bool uParticlePass;
             out vec3 vColor;
+            out vec3 vWorldPosition;
+            out float vMaterial;
+            out float vOcclusion;
             void main() {
+                vec4 worldPosition = uModel * vec4(aPos, 1.0);
                 vColor = aColor;
-                gl_Position = uProjection * uView * uModel * vec4(aPos, 1.0);
+                vWorldPosition = worldPosition.xyz;
+                vMaterial = aMaterial;
+                vOcclusion = aOcclusion;
+                gl_PointSize = uParticlePass ? 7.0 : 1.0;
+                gl_Position = uProjection * uView * worldPosition;
             }
             """;
 
         String fragmentSource = """
             #version 330 core
             in vec3 vColor;
+            in vec3 vWorldPosition;
+            in float vMaterial;
+            in float vOcclusion;
             out vec4 FragColor;
+            uniform bool uWorldPass;
+            uniform bool uParticlePass;
+            uniform float uTime;
+            uniform vec3 uCameraPosition;
+            float hash(vec3 p) {
+                p = fract(p * 0.3183099 + vec3(0.1));
+                p *= 17.0;
+                return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+            }
+            float noise(vec3 p) {
+                vec3 cell = floor(p);
+                vec3 f = fract(p);
+                f = f * f * (3.0 - 2.0 * f);
+                float a = hash(cell);
+                float b = hash(cell + vec3(1.0, 0.0, 0.0));
+                float c = hash(cell + vec3(0.0, 1.0, 0.0));
+                float d = hash(cell + vec3(1.0, 1.0, 0.0));
+                float e = hash(cell + vec3(0.0, 0.0, 1.0));
+                float f1 = hash(cell + vec3(1.0, 0.0, 1.0));
+                float g = hash(cell + vec3(0.0, 1.0, 1.0));
+                float h = hash(cell + vec3(1.0, 1.0, 1.0));
+                return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y),
+                    mix(mix(e, f1, f.x), mix(g, h, f.x), f.y), f.z);
+            }
+            float surfaceNoise(vec3 p) {
+                float value = 0.0;
+                float amplitude = 0.5;
+                for (int octave = 0; octave < 3; octave++) {
+                    value += noise(p) * amplitude;
+                    p *= 2.03;
+                    amplitude *= 0.5;
+                }
+                return value;
+            }
             void main() {
-                FragColor = vec4(vColor, 1.0);
+                if (uParticlePass) {
+                    if (length(gl_PointCoord - vec2(0.5)) > 0.5) {
+                        discard;
+                    }
+                }
+                vec3 color = vColor;
+                if (uWorldPass) {
+                    float textureNoise = surfaceNoise(vWorldPosition * 0.23);
+                    color *= mix(0.92, 1.08, textureNoise);
+                    color *= vOcclusion;
+                    if (vMaterial > 0.5) {
+                        float roughness = mix(0.07, 0.25,
+                            surfaceNoise(vWorldPosition * 1.7 + vec3(uTime * 0.08)));
+                        float ripple = sin(vWorldPosition.x * 2.4 + uTime * 1.7)
+                            * sin(vWorldPosition.z * 2.1 - uTime * 1.2);
+                        vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
+                        vec3 lightDirection = normalize(vec3(-0.4, 0.75, -0.5));
+                        vec3 halfDirection = normalize(viewDirection + lightDirection);
+                        float fresnel = pow(1.0 - max(dot(viewDirection, vec3(0.0, 1.0, 0.0)), 0.0), 3.0);
+                        float specular = pow(max(dot(vec3(0.0, 1.0, 0.0), halfDirection), 0.0),
+                            mix(110.0, 24.0, roughness));
+                        color = mix(color, vec3(0.34, 0.65, 0.88), 0.16 + fresnel * 0.2);
+                        color += vec3(0.35, 0.48, 0.6) * ripple * 0.035;
+                        color += vec3(0.9, 0.96, 1.0) * specular * (0.25 + 0.65 * (1.0 - roughness));
+                    }
+                }
+                FragColor = vec4(color, 1.0);
             }
             """;
 
@@ -92,10 +176,17 @@ public class Renderer {
         projectionLocation = shader.getUniformLocation("uProjection");
         viewLocation = shader.getUniformLocation("uView");
         modelLocation = shader.getUniformLocation("uModel");
+        worldPassLocation = shader.getUniformLocation("uWorldPass");
+        particlePassLocation = shader.getUniformLocation("uParticlePass");
+        timeLocation = shader.getUniformLocation("uTime");
+        cameraPositionLocation = shader.getUniformLocation("uCameraPosition");
+        skyRenderer = new SkyRenderer();
+        GL11.glEnable(GL_PROGRAM_POINT_SIZE);
         blockHighlight = new Mesh(createBlockOutline(), GL11.GL_LINES);
         for (BlockType type : BlockType.values()) {
             if (type.isSolid()) {
-                droppedBlockMeshes.put(type, new Mesh(ChunkMesher.buildBlockCube(type)));
+                droppedBlockMeshes.put(type,
+                        new Mesh(ChunkMesher.buildBlockCube(type), GL11.GL_TRIANGLES, 8));
             }
         }
         crosshairOutline = new Mesh(createCrosshair(0.015f, 0.004f, 0.025f, 0.0f, 0.0f, 0.0f),
@@ -153,6 +244,8 @@ public class Renderer {
         }
         GL11.glViewport(0, 0, width, height);
         shader.use();
+        GL20.glUniform1i(worldPassLocation, 0);
+        GL20.glUniform1i(particlePassLocation, 0);
         camera.updateProjection(width, height);
         camera.updateView();
         GL20.glUniformMatrix4fv(projectionLocation, false, camera.getProjectionMatrix().get(new float[16]));
@@ -176,6 +269,13 @@ public class Renderer {
         this.hotbarCounts = hotbarCounts.clone();
         this.selectedHotbarSlot = selectedHotbarSlot;
         shader.use();
+        skyRenderer.render(camera);
+        shader.use();
+        GL20.glUniform1i(worldPassLocation, 1);
+        GL20.glUniform1i(particlePassLocation, 0);
+        GL20.glUniform1f(timeLocation, visualTime);
+        Vector3f cameraPosition = camera.getPosition();
+        GL20.glUniform3f(cameraPositionLocation, cameraPosition.x, cameraPosition.y, cameraPosition.z);
         if (renderedWorld != world) {
             for (Mesh mesh : chunkMeshes.values()) {
                 mesh.close();
@@ -208,7 +308,7 @@ public class Renderer {
                 if (mesh != null) {
                     mesh.close();
                 }
-                mesh = new Mesh(ChunkMesher.build(world, chunkX, chunkZ, chunk));
+                mesh = new Mesh(ChunkMesher.build(world, chunkX, chunkZ, chunk), GL11.GL_TRIANGLES, 8);
                 chunkMeshes.put(key, mesh);
                 chunk.markClean();
             }
@@ -229,8 +329,47 @@ public class Renderer {
             GL20.glUniformMatrix4fv(modelLocation, false, modelMatrix.get(new float[16]));
             droppedBlockMeshes.get(drop.type()).render();
         }
+        GL20.glUniform1i(worldPassLocation, 0);
+        renderWaterParticles();
         highlightedBlock.ifPresent(this::renderBlockHighlight);
         hudVisible = true;
+    }
+
+    public void updateVisualEffects(float deltaSeconds) {
+        if (!Float.isFinite(deltaSeconds) || deltaSeconds < 0.0f) {
+            throw new IllegalArgumentException("Visual effect delta must be finite and non-negative");
+        }
+        visualTime += deltaSeconds;
+        skyRenderer.update(deltaSeconds);
+        waterParticles.update(deltaSeconds);
+        if (particleMesh != null) {
+            float[] vertices = waterParticles.buildVertices();
+            if (vertices.length == 0) {
+                particleMesh.close();
+                particleMesh = null;
+            } else {
+                particleMesh.updateVertices(vertices);
+            }
+        }
+    }
+
+    public void spawnWaterSplash(Vector3f position) {
+        waterParticles.spawnSplash(new Vector3f(position));
+        float[] vertices = waterParticles.buildVertices();
+        if (particleMesh == null) {
+            particleMesh = new Mesh(vertices, GL11.GL_POINTS);
+        } else {
+            particleMesh.updateVertices(vertices);
+        }
+    }
+
+    private void renderWaterParticles() {
+        if (particleMesh == null) {
+            return;
+        }
+        GL20.glUniform1i(particlePassLocation, 1);
+        particleMesh.render();
+        GL20.glUniform1i(particlePassLocation, 0);
     }
 
     public void renderTitleScreen(String message, boolean hasSavedWorld) {
@@ -707,6 +846,13 @@ public class Renderer {
     }
 
     public void shutdown() {
+        if (skyRenderer != null) {
+            skyRenderer.close();
+        }
+        if (particleMesh != null) {
+            particleMesh.close();
+            particleMesh = null;
+        }
         for (Mesh mesh : chunkMeshes.values()) {
             mesh.close();
         }

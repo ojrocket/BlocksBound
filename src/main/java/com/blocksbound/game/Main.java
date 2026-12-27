@@ -112,12 +112,18 @@ public class Main implements Game {
 
         selectHotbarSlot();
 
-        boolean jumping = player.isGrounded() && input.wasKeyPressed(GLFW.GLFW_KEY_SPACE);
+        boolean jumping = !player.isInWater() && player.isGrounded()
+                && input.wasKeyPressed(GLFW.GLFW_KEY_SPACE);
         player.update(deltaSeconds);
+        renderer.updateVisualEffects(deltaSeconds);
         if (jumping) {
             playSound(Sound.JUMP);
         }
         Vector3f position = player.getPosition();
+        if (player.consumeWaterEntry()) {
+            position.y = Math.max(position.y, player.getWaterSurfaceY()) + 0.03f;
+            renderer.spawnWaterSplash(position);
+        }
         int chunkX = Math.floorDiv((int) Math.floor(position.x), Chunk.SIZE);
         int chunkZ = Math.floorDiv((int) Math.floor(position.z), Chunk.SIZE);
         if (chunkX != lastChunkX || chunkZ != lastChunkZ) {

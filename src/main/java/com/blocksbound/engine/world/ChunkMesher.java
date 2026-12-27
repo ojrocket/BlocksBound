@@ -3,7 +3,7 @@ package com.blocksbound.engine.world;
 import java.util.Arrays;
 
 public final class ChunkMesher {
-    private static final int STRIDE = 6;
+    private static final int STRIDE = 8;
 
     private ChunkMesher() {
     }
@@ -24,28 +24,30 @@ public final class ChunkMesher {
                     float[] color = color(type);
                     int worldX = originX + x;
                     int worldZ = originZ + z;
+                    float material = type == BlockType.WATER ? 1.0f : 0.0f;
+                    float occlusion = skyOcclusion(world, worldX, y, worldZ);
                     if (isVisible(type, world.getBlockAtWorld(worldX + 1, y, worldZ))) {
-                        face(vertices, color, 1.0f,
+                        face(vertices, color, 1.0f, material, occlusion,
                                 x + 1, y, z, x + 1, y + 1, z, x + 1, y + 1, z + 1, x + 1, y, z + 1);
                     }
                     if (isVisible(type, world.getBlockAtWorld(worldX - 1, y, worldZ))) {
-                        face(vertices, color, 0.78f,
+                        face(vertices, color, 0.78f, material, occlusion,
                                 x, y, z, x, y, z + 1, x, y + 1, z + 1, x, y + 1, z);
                     }
                     if (isVisible(type, world.getBlockAtWorld(worldX, y + 1, worldZ))) {
-                        face(vertices, color, 1.18f,
+                        face(vertices, color, 1.18f, material, occlusion,
                                 x, y + 1, z, x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z);
                     }
                     if (isVisible(type, world.getBlockAtWorld(worldX, y - 1, worldZ))) {
-                        face(vertices, color, 0.58f,
+                        face(vertices, color, 0.58f, material, occlusion,
                                 x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1);
                     }
                     if (isVisible(type, world.getBlockAtWorld(worldX, y, worldZ + 1))) {
-                        face(vertices, color, 0.92f,
+                        face(vertices, color, 0.92f, material, occlusion,
                                 x, y, z + 1, x + 1, y, z + 1, x + 1, y + 1, z + 1, x, y + 1, z + 1);
                     }
                     if (isVisible(type, world.getBlockAtWorld(worldX, y, worldZ - 1))) {
-                        face(vertices, color, 0.84f,
+                        face(vertices, color, 0.84f, material, occlusion,
                                 x, y, z, x, y + 1, z, x + 1, y + 1, z, x + 1, y, z);
                     }
                 }
@@ -60,17 +62,18 @@ public final class ChunkMesher {
         }
         FloatBuilder vertices = new FloatBuilder();
         float[] color = color(type);
-        face(vertices, color, 1.0f,
+        float material = type == BlockType.WATER ? 1.0f : 0.0f;
+        face(vertices, color, 1.0f, material, 1.0f,
                 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1);
-        face(vertices, color, 0.78f,
+        face(vertices, color, 0.78f, material, 1.0f,
                 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0);
-        face(vertices, color, 1.18f,
+        face(vertices, color, 1.18f, material, 1.0f,
                 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0);
-        face(vertices, color, 0.58f,
+        face(vertices, color, 0.58f, material, 1.0f,
                 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1);
-        face(vertices, color, 0.92f,
+        face(vertices, color, 0.92f, material, 1.0f,
                 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1);
-        face(vertices, color, 0.84f,
+        face(vertices, color, 0.84f, material, 1.0f,
                 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0);
         return vertices.toArray();
     }
@@ -96,25 +99,40 @@ public final class ChunkMesher {
         };
     }
 
+    private static float skyOcclusion(World world, int x, int y, int z) {
+        for (int distance = 1; distance <= 8 && y + distance < Chunk.HEIGHT; distance++) {
+            int block = world.getBlockAtWorld(x, y + distance, z);
+            if (block == BlockType.LEAVES.getId()) {
+                return 0.58f + distance * 0.025f;
+            }
+            if (block != BlockType.AIR.getId() && block != BlockType.WATER.getId()) {
+                return 0.72f + distance * 0.02f;
+            }
+        }
+        return 1.0f;
+    }
+
     private static void face(FloatBuilder out, float[] color, float shade,
+            float material, float occlusion,
             float x0, float y0, float z0, float x1, float y1, float z1,
             float x2, float y2, float z2, float x3, float y3, float z3) {
         float red = Math.min(color[0] * shade, 1.0f);
         float green = Math.min(color[1] * shade, 1.0f);
         float blue = Math.min(color[2] * shade, 1.0f);
-        out.add(x0, y0, z0, red, green, blue);
-        out.add(x1, y1, z1, red, green, blue);
-        out.add(x2, y2, z2, red, green, blue);
-        out.add(x0, y0, z0, red, green, blue);
-        out.add(x2, y2, z2, red, green, blue);
-        out.add(x3, y3, z3, red, green, blue);
+        out.add(x0, y0, z0, red, green, blue, material, occlusion);
+        out.add(x1, y1, z1, red, green, blue, material, occlusion);
+        out.add(x2, y2, z2, red, green, blue, material, occlusion);
+        out.add(x0, y0, z0, red, green, blue, material, occlusion);
+        out.add(x2, y2, z2, red, green, blue, material, occlusion);
+        out.add(x3, y3, z3, red, green, blue, material, occlusion);
     }
 
     private static final class FloatBuilder {
         private float[] values = new float[STRIDE * 1024];
         private int size;
 
-        private void add(float x, float y, float z, float r, float g, float b) {
+        private void add(float x, float y, float z, float r, float g, float b,
+                float material, float occlusion) {
             ensureCapacity(size + STRIDE);
             values[size++] = x;
             values[size++] = y;
@@ -122,6 +140,8 @@ public final class ChunkMesher {
             values[size++] = r;
             values[size++] = g;
             values[size++] = b;
+            values[size++] = material;
+            values[size++] = occlusion;
         }
 
         private void ensureCapacity(int required) {

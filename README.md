@@ -71,23 +71,17 @@ The project should demonstrate practical knowledge of:
 
 The current build implements the first playable voxel-world loop:
 
-- Deterministic, seeded terrain generated into 16 × 64 × 16 chunks as the player explores, with rolling lowlands, mountain ridges, and procedurally placed trees.
+- Deterministic, seeded terrain generated into 16 × 64 × 16 chunks as the player explores.
 - Chunk meshes include only faces exposed to air or water; edits refresh the affected chunk meshes.
 - First-person WASD movement with mouse look, gravity, jumping, and block collision.
 - Locally synthesized sound effects for jumping, breaking and placing blocks, and collecting drops.
 - A centered crosshair and outline highlight the block being targeted; hold the left mouse button for 0.5 seconds to break one block, then release before breaking another, or use the right mouse button to place the selected block.
 - Number keys 1–6 select grass, dirt, stone, sand, wood, or leaves.
-- The title screen supports creating a new world, rejoining the local save, fullscreen mode, and quitting. In a world, Escape opens an in-window pause menu with resume, return to title screen, save and quit, and quit game options. The mouse cursor is visible on menus and captured only during first-person play.
-- F3 toggles the on-screen player-coordinate display; F5 saves the world and player position; F9 loads the save; F11 toggles fullscreen.
+- F5 saves the world and player position; F9 loads the save; Escape exits (and saves on shutdown).
+- Procedural shader noise varies terrain and block surfaces; water has animated glossy highlights and a procedural roughness response.
+- Local voxel sky occlusion darkens surfaces under trees and overhangs, and an animated procedural sky replaces the flat clear color.
+- In water, horizontal movement swims near the surface, Space rises, Left Control dives, and remaining still causes a gradual sink; entering water emits a brief splash.
 - Saves are stored locally at `.blocksbound/world.dat` under the user's home directory. This binary save is the current persistence implementation; JDBC/MySQL remains a future project goal.
-
-### Build a standalone Windows app
-
-On Windows with a full JDK installed, run `.\gradlew.bat packageWindowsAppImage`. The app image is created at `build\jpackage\BlocksBound`; launch `BlocksBound.exe` inside that folder. Keep the whole folder together when moving or sharing the game because it includes the app files and bundled Java runtime.
-
-### Download and play
-
-Download the latest `BlocksBound-*-windows.zip` from the [GitHub Releases](https://github.com/ojrocket/BlocksBound/releases) page. Extract the ZIP, keep its files together, and double-click `BlocksBound.exe`.
 
 ---
 
@@ -276,28 +270,6 @@ The player system will contain:
 
 ---
 
-8. Raycasting
-
-Raycasting will be used to determine which block the player is looking at.
-
-Player
-   │
-   │ Ray
-   │
-   └────────────────────► Block
-                            │
-                            ▼
-                       Selected Block
-
-This will allow:
-
-- Block breaking
-- Block placement
-- Interaction
-- Object selection
-
----
-
 🎮 Game Systems
 
 Once the engine foundation is stable, game systems will be implemented.
@@ -322,6 +294,7 @@ Planned systems
 - Settings
 
 ---
+
 📏 Project Scope
 
 The project will prioritize quality over quantity.
@@ -377,42 +350,6 @@ Potential optimization areas:
 - Background chunk generation
 
 Optimization should be based on profiling rather than assumptions.
-
----
-
-📚 Engineering Principles
-
-1. Build incrementally
-
-Do not implement multiple major systems simultaneously.
-
-2. Keep systems modular
-
-Renderer ≠ World Generator
-World ≠ Inventory
-Inventory ≠ Database
-
-3. Prefer clear code over clever code
-
-The project should be understandable by every team member.
-
-4. Test difficult systems independently
-
-Especially:
-
-- Chunk generation
-- Collision
-- Raycasting
-- Mesh generation
-- Save/load
-
-5. Don't optimize blindly
-
-Measure performance first.
-
-6. Protect the engine
-
-The engine is the foundation of the game. Changes to core rendering/world systems should be reviewed carefully
 
 ---
 

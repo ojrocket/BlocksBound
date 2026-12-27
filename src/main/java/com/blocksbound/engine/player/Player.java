@@ -3,6 +3,7 @@ package com.blocksbound.engine.player;
 import com.blocksbound.engine.input.Input;
 import com.blocksbound.engine.render.Camera;
 import com.blocksbound.engine.world.BlockType;
+import com.blocksbound.engine.world.Chunk;
 import com.blocksbound.engine.world.World;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -25,6 +26,8 @@ public class Player {
     private final Map<BlockType, Integer> inventory = new EnumMap<>(BlockType.class);
     private float verticalVelocity;
     private boolean grounded;
+    private boolean inWater;
+    private boolean waterEntryPending;
 
     public Player(World world, Camera camera, Input input) {
         this.world = world;
@@ -34,10 +37,12 @@ public class Player {
     }
 
     public void update(float deltaSeconds) {
-        camera.yaw += (float) input.getMouseDeltaX() * 0.16f;
-        camera.pitch -= (float) input.getMouseDeltaY() * 0.16f;
-        camera.pitch = Math.max(-89.0f, Math.min(89.0f, camera.pitch));
-        camera.updateDirection();
+        if (input != null) {
+            camera.yaw += (float) input.getMouseDeltaX() * 0.16f;
+            camera.pitch -= (float) input.getMouseDeltaY() * 0.16f;
+            camera.pitch = Math.max(-89.0f, Math.min(89.0f, camera.pitch));
+            camera.updateDirection();
+        }
 
         float forwardX = camera.getFront().x;
         float forwardZ = camera.getFront().z;
@@ -50,34 +55,54 @@ public class Player {
         float rightZ = forwardX;
         float moveX = 0.0f;
         float moveZ = 0.0f;
-        if (input.isKeyDown(GLFW.GLFW_KEY_W)) {
+        if (isKeyDown(GLFW.GLFW_KEY_W)) {
             moveX += forwardX;
             moveZ += forwardZ;
         }
-        if (input.isKeyDown(GLFW.GLFW_KEY_S)) {
+        if (isKeyDown(GLFW.GLFW_KEY_S)) {
             moveX -= forwardX;
             moveZ -= forwardZ;
         }
-        if (input.isKeyDown(GLFW.GLFW_KEY_D)) {
+        if (isKeyDown(GLFW.GLFW_KEY_D)) {
             moveX += rightX;
             moveZ += rightZ;
         }
-        if (input.isKeyDown(GLFW.GLFW_KEY_A)) {
+        if (isKeyDown(GLFW.GLFW_KEY_A)) {
             moveX -= rightX;
             moveZ -= rightZ;
         }
         float moveLength = (float) Math.sqrt(moveX * moveX + moveZ * moveZ);
+        float previousX = position.x;
+        float previousZ = position.z;
         if (moveLength > 0.0f) {
-            float speed = input.isKeyDown(GLFW.GLFW_KEY_LEFT_CONTROL) ? 8.0f : 5.5f;
+            float speed = inWater ? 3.4f : isKeyDown(GLFW.GLFW_KEY_LEFT_CONTROL) ? 8.0f : 5.5f;
             moveAxis(moveX / moveLength * speed * deltaSeconds, true);
             moveAxis(moveZ / moveLength * speed * deltaSeconds, false);
         }
+        boolean movingHorizontally = position.x != previousX || position.z != previousZ;
 
-        if (grounded && input.wasKeyPressed(GLFW.GLFW_KEY_SPACE)) {
+        float waterSurface = waterSurfaceAtBody();
+        boolean wasInWater = inWater;
+        inWater = waterSurface >= 0.0f;
+        waterEntryPending = !wasInWater && inWater;
+        if (!inWater && grounded && wasKeyPressed(GLFW.GLFW_KEY_SPACE)) {
             verticalVelocity = JUMP_SPEED;
             grounded = false;
         }
-        verticalVelocity -= GRAVITY * deltaSeconds;
+        if (inWater) {
+            if (isKeyDown(GLFW.GLFW_KEY_SPACE)) {
+                verticalVelocity = Math.min(3.0f, verticalVelocity + 8.0f * deltaSeconds);
+            } else if (isKeyDown(GLFW.GLFW_KEY_LEFT_CONTROL)) {
+                verticalVelocity = Math.max(-3.0f, verticalVelocity - 8.0f * deltaSeconds);
+            } else if (movingHorizontally) {
+                float floatHeight = waterSurface + EYE_HEIGHT - BODY_HEIGHT * 0.55f;
+                verticalVelocity = clamp((floatHeight - position.y) * 4.0f, -2.0f, 2.0f);
+            } else {
+                verticalVelocity = Math.max(-2.0f, verticalVelocity - 3.0f * deltaSeconds);
+            }
+        } else {
+            verticalVelocity -= GRAVITY * deltaSeconds;
+        }
         float nextY = position.y + verticalVelocity * deltaSeconds;
         position.y = nextY;
         if (intersectsWorld()) {
@@ -90,6 +115,20 @@ public class Player {
             grounded = false;
         }
         camera.getPosition().set(position);
+    }
+
+    public boolean isInWater() {
+        return inWater;
+    }
+
+    public boolean consumeWaterEntry() {
+        boolean entered = waterEntryPending;
+        waterEntryPending = false;
+        return entered;
+    }
+
+    public float getWaterSurfaceY() {
+        return waterSurfaceAtBody();
     }
 
     public Vector3f getPosition() {
@@ -134,6 +173,8 @@ public class Player {
     public void setPosition(Vector3f newPosition) {
         position.set(newPosition);
         verticalVelocity = 0.0f;
+        inWater = waterSurfaceAtBody() >= 0.0f;
+        waterEntryPending = false;
         grounded = intersectsWorld(world, new Vector3f(position).add(0.0f, -COLLISION_EPSILON * 2.0f, 0.0f));
         camera.getPosition().set(position);
     }
@@ -163,6 +204,45 @@ public class Player {
 
     private boolean intersectsWorld() {
         return intersectsWorld(world, position);
+    }
+
+    private float waterSurfaceAtBody() {
+        float feet = position.y - EYE_HEIGHT;
+        float head = feet + BODY_HEIGHT;
+        int minX = (int) Math.floor(position.x - RADIUS);
+        int maxX = (int) Math.floor(position.x + RADIUS);
+        int minY = Math.max(0, (int) Math.floor(feet));
+        int maxY = Math.min(Chunk.HEIGHT - 1, (int) Math.floor(head));
+        int minZ = (int) Math.floor(position.z - RADIUS);
+        int maxZ = (int) Math.floor(position.z + RADIUS);
+        int highestWaterSurface = -1;
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    if (world.getBlockAtWorld(x, y, z) == BlockType.WATER.getId()) {
+                        int surface = y + 1;
+                        while (surface < Chunk.HEIGHT
+                                && world.getBlockAtWorld(x, surface, z) == BlockType.WATER.getId()) {
+                            surface++;
+                        }
+                        highestWaterSurface = Math.max(highestWaterSurface, surface);
+                    }
+                }
+            }
+        }
+        return highestWaterSurface < 0 ? -1.0f : highestWaterSurface;
+    }
+
+    private boolean isKeyDown(int key) {
+        return input != null && input.isKeyDown(key);
+    }
+
+    private boolean wasKeyPressed(int key) {
+        return input != null && input.wasKeyPressed(key);
+    }
+
+    private static float clamp(float value, float minimum, float maximum) {
+        return Math.max(minimum, Math.min(maximum, value));
     }
 
     static boolean intersectsWorld(World world, Vector3f position) {

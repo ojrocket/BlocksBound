@@ -48,6 +48,27 @@ class PlayerCollisionTest {
         assertTrue(Player.intersectsWorld(world, new Vector3f(0.5f, 20.0f + 1.62f + 0.95f, 0.5f)));
     }
 
+    @Test
+    void enteringWaterTriggersSplashAndAnIdlePlayerSlowlySinks() {
+        World world = emptyWorld();
+        Camera camera = new Camera();
+        Player player = new Player(world, camera, null);
+        player.setPosition(new Vector3f(0.5f, 22.0f, 0.5f));
+        for (int y = 20; y <= 24; y++) {
+            world.setBlockAtWorld(0, y, 0, BlockType.WATER.getId());
+        }
+
+        player.update(1.0f / 60.0f);
+
+        assertTrue(player.isInWater());
+        assertEquals(25.0f, player.getWaterSurfaceY());
+        assertTrue(player.consumeWaterEntry());
+        float yAfterEntering = player.getPosition().y;
+        player.update(1.0f / 60.0f);
+
+        assertTrue(player.getPosition().y < yAfterEntering);
+    }
+
     private static World emptyWorld() {
         World world = new World(1L);
         world.putLoadedChunk(0, 0, new Chunk());

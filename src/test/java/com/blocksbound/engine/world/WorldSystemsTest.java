@@ -60,7 +60,27 @@ class WorldSystemsTest {
 
         float[] vertices = ChunkMesher.build(world, 0, 0, chunk);
 
-        assertEquals(60 * 6, vertices.length);
+        assertEquals(60 * 8, vertices.length);
+    }
+
+    @Test
+    void foliageAboveTerrainAddsAmbientOcclusionToItsSurfaceVertices() {
+        World world = new World(5L);
+        Chunk chunk = new Chunk();
+        chunk.setBlock(4, 20, 4, BlockType.STONE.getId());
+        chunk.setBlock(4, 25, 4, BlockType.LEAVES.getId());
+        world.putLoadedChunk(0, 0, chunk);
+
+        float[] vertices = ChunkMesher.build(world, 0, 0, chunk);
+        boolean foundOccludedTopVertex = false;
+        for (int offset = 0; offset < vertices.length; offset += 8) {
+            if (vertices[offset + 1] == 21.0f && vertices[offset + 7] < 1.0f) {
+                foundOccludedTopVertex = true;
+                break;
+            }
+        }
+
+        assertTrue(foundOccludedTopVertex);
     }
 
     @Test
