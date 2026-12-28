@@ -345,7 +345,7 @@ public class Main implements Game {
         if (!hasItems) {
             title.append("empty");
         }
-        title.append(" | WASD move, Space jump, LMB break, RMB place, F5 save, F9 load");
+        title.append(" | WASD move, Shift crouch, Space jump, LMB break, RMB place, F5 save, F9 load");
         engine.getWindow().setTitle(title.toString());
     }
 

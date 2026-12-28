@@ -73,13 +73,13 @@ The current build implements the first playable voxel-world loop:
 
 - Deterministic, seeded terrain generated into 16 × 64 × 16 chunks as the player explores.
 - Chunk meshes include only faces exposed to air or water; edits refresh the affected chunk meshes.
-- First-person WASD movement with mouse look, gravity, jumping, and block collision.
+- First-person WASD movement with mouse look, gravity, jumping, and block collision; hold Shift to crouch, lower the player hitbox, keep at least half the footprint supported, and lean the camera past an edge to target its side.
 - Locally synthesized sound effects for jumping, breaking and placing blocks, and collecting drops.
 - A centered crosshair and outline highlight the block being targeted; hold the left mouse button for 0.5 seconds to break one block, then release before breaking another, or use the right mouse button to place the selected block.
 - Number keys 1–6 select grass, dirt, stone, sand, wood, or leaves.
 - F5 saves the world and player position; F9 loads the save; Escape exits (and saves on shutdown).
 - Procedural shader noise varies terrain and block surfaces; water has animated glossy highlights and a procedural roughness response.
-- Local voxel sky occlusion darkens surfaces under trees and overhangs; a procedural HDR cubemap with a 20-minute day/night cycle drives the sky, ambient lighting, water highlights, and directional shadows.
+- Local voxel sky occlusion darkens surfaces under trees and overhangs; a procedural HDR cubemap with a 4-minute day/night cycle drives the sky, ambient lighting, water highlights, and directional shadows.
 - A camera-centered directional shadow map adds texel-stabilized, PCF-filtered cast shadows from terrain and trees.
 - Shadow-map-guided volumetric scattering adds soft sun shafts through the atmosphere and follows the day/night cycle.
 - Leaf blocks use light- and view-dependent subsurface transmission for a softer backlit foliage appearance.
