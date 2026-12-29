@@ -3,6 +3,7 @@ build/
 .idea/
 *.iml
 out/
+/bin/
 .DS_Store
 Thumbs.db
 gradle-8.10/
