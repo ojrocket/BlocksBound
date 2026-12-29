@@ -3,7 +3,7 @@ package com.blocksbound.engine.core;
 import org.joml.Vector3f;
 
 public final class DayNightCycle {
-    public static final double CYCLE_DURATION_SECONDS = 1_200.0;
+    public static final double CYCLE_DURATION_SECONDS = 240.0;
     private static final double TWO_PI = Math.PI * 2.0;
 
     private DayNightCycle() {

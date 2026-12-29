@@ -49,6 +49,72 @@ class PlayerCollisionTest {
     }
 
     @Test
+    void crouchingLowersTheCameraAndHitboxWhileKeepingFeetInPlace() {
+        World world = emptyWorld();
+        world.setBlockAtWorld(0, 20, 0, BlockType.STONE.getId());
+        Camera camera = new Camera();
+        Player player = new Player(world, camera, null);
+        player.setPosition(new Vector3f(0.5f, 22.62f, 0.5f));
+        float feetBeforeCrouch = player.getPosition().y - 1.62f;
+
+        player.updateCrouching(true);
+
+        assertTrue(player.isCrouching());
+        assertEquals(feetBeforeCrouch, player.getPosition().y - 1.0f, 0.0001f);
+        assertEquals(player.getPosition(), camera.getPosition());
+        assertTrue(player.occupiesBlock(0, 21, 0));
+        assertFalse(player.occupiesBlock(0, 22, 0));
+        player.updateCrouching(false);
+        assertTrue(player.occupiesBlock(0, 22, 0));
+    }
+
+    @Test
+    void crouchingLeansCameraPastEdgeWhilePlayerRemainsSupported() {
+        World world = emptyWorld();
+        world.setBlockAtWorld(0, 20, 0, BlockType.STONE.getId());
+        Camera camera = new Camera();
+        Player player = new Player(world, camera, null);
+        player.setPosition(new Vector3f(0.5f, 22.62f, 0.5f));
+        player.updateCrouching(true);
+
+        player.moveAxis(0.5f, true);
+        assertEquals(1.0f, player.getPosition().x, 0.0001f);
+        for (int step = 0; step < 10; step++) {
+            player.moveAxis(0.05f, true);
+        }
+
+        assertEquals(1.0f, player.getPosition().x, 0.0001f);
+        assertTrue(camera.getPosition().x > 1.3f);
+    }
+
+    @Test
+    void crouchedPlayerCannotStandUpIntoALowCeiling() {
+        World world = emptyWorld();
+        world.setBlockAtWorld(0, 20, 0, BlockType.STONE.getId());
+        world.setBlockAtWorld(0, 22, 0, BlockType.STONE.getId());
+        Player player = new Player(world, new Camera(), null);
+        player.setPosition(new Vector3f(0.5f, 22.62f, 0.5f));
+        player.updateCrouching(true);
+        player.moveAxis(0.1f, true);
+
+        player.updateCrouching(false);
+
+        assertTrue(player.isCrouching());
+        assertEquals(0.6f, player.getPosition().x, 0.0001f);
+    }
+
+    @Test
+    void crouchingAllowsPlacingBesideTheSupportingBlockDespiteContactEpsilon() {
+        World world = emptyWorld();
+        world.setBlockAtWorld(0, 20, 0, BlockType.STONE.getId());
+        Player player = new Player(world, new Camera(), null);
+        player.setPosition(new Vector3f(1.0f, 22.61f, 0.5f));
+        player.updateCrouching(true);
+
+        assertFalse(player.occupiesBlock(1, 20, 0));
+    }
+
+    @Test
     void enteringWaterTriggersSplashAndAnIdlePlayerSlowlySinks() {
         World world = emptyWorld();
         Camera camera = new Camera();
